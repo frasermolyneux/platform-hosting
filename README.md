@@ -7,6 +7,7 @@
 [![Deploy Prd](https://github.com/frasermolyneux/platform-hosting/actions/workflows/deploy-prd.yml/badge.svg)](https://github.com/frasermolyneux/platform-hosting/actions/workflows/deploy-prd.yml)
 [![Destroy Development](https://github.com/frasermolyneux/platform-hosting/actions/workflows/destroy-development.yml/badge.svg)](https://github.com/frasermolyneux/platform-hosting/actions/workflows/destroy-development.yml)
 [![Destroy Environment](https://github.com/frasermolyneux/platform-hosting/actions/workflows/destroy-environment.yml/badge.svg)](https://github.com/frasermolyneux/platform-hosting/actions/workflows/destroy-environment.yml)
+[![PR Controls](https://github.com/frasermolyneux/platform-hosting/actions/workflows/pr-controls.yml/badge.svg)](https://github.com/frasermolyneux/platform-hosting/actions/workflows/pr-controls.yml)
 [![PR Verify](https://github.com/frasermolyneux/platform-hosting/actions/workflows/pr-verify.yml/badge.svg)](https://github.com/frasermolyneux/platform-hosting/actions/workflows/pr-verify.yml)
 
 ## Documentation
