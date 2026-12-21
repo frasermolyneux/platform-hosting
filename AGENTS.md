@@ -39,7 +39,7 @@ Use the `prd` backend and tfvars together for production changes.
 
 ## Guardrails
 
-- Keep `terraform-plan-dev` on source events only. Isolate each label run from pending and running validation; only adding `deploy-dev` or `run-prd-plan` can start the matching operation. See [PR triggers](docs/development-workflows.md#pull-requests).
+- Keep `terraform-plan-dev` on source events only and require the selected Dev operation to succeed. Isolate each label run from pending and running validation; only adding `deploy-dev` or `run-prd-plan` can start the matching operation. See [PR triggers](docs/development-workflows.md#pull-requests).
 - Add plan variants through the `app_service_plans` map; do not duplicate resources.
 - Keep names and locations lower-case and preserve `asp-{workload}-{environment}-{location}-{key}` naming.
 - Preserve the `platform-workloads` remote-state shape and location-key matching.

@@ -6,7 +6,7 @@ Terraform-only repository for platform-hosting shared App Service plans. Branch 
 
 ### Feature Development (feature/*, bugfix/*, hotfix/*)
 - **build-and-test.yml**: Runs on pushes to these branches that change `terraform/**` or the workflow itself
-  - Executes Terraform plan for Development
+  - Executes `feature-plan-dev` for Development, separate from the required PR check
   - No apply or production actions
 
 ### Pull Requests
@@ -21,9 +21,9 @@ Terraform-only repository for platform-hosting shared App Service plans. Branch 
 | Add any other label | All jobs skip, even when a control label is already present. |
 | Remove a label | No run. Remaining labels govern the next source event. |
 
-Dependabot can plan but cannot apply Dev. With `deploy-dev` present, both Dev jobs skip for Dependabot. Do not use that label on Dependabot PRs.
+On each non-draft source event, the required `terraform-plan-dev` check verifies that `plan-dev` succeeded, or that `terraform-plan-and-apply-dev` succeeded instead when `deploy-dev` was present. The unselected job must skip. A failure, cancellation or missing result cannot pass. Dependabot can plan but cannot apply Dev: with `deploy-dev` present, both operations skip and the check fails. Remove the label and revalidate on the next source event.
 
-Each label event gets its own workflow concurrency group so it cannot replace pending validation or another label run. The skipped Dev plan is named `dev-plan-not-requested` on label runs. Only source events report `terraform-plan-dev` in PR Verify. With `deploy-dev` already present on a source event, the separate plan-only check skips; do not treat a skip as passing evidence. For a current plan-only check, remove `deploy-dev` before the next source event.
+Each label event gets its own workflow concurrency group so it cannot replace pending validation or another label run. Label runs skip the result check under a non-required name (`dev-plan-label-event` or the unevaluated expression). They cannot supply new source validation.
 
 Other checks for PRs to `main`:
 
@@ -73,7 +73,7 @@ graph TD
 
 ### Infrastructure Notes
 - Plans and applies use OIDC with environment-scoped variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
-- PR Verify does not cancel an in-progress run. PR Dev jobs use `${{ github.repository }}-dev`, distinct from `platform-hosting-dev` used by Deploy Dev, Deploy Prd's Dev step and Destroy Development. Production jobs use `${{ github.repository }}-prd`. These environment groups can replace pending jobs when another eligible job queues.
+- PR Verify does not cancel in-progress runs. Its Terraform jobs use `queue: max` so an incoming control job queues rather than replacing a pending operation. PR Dev jobs use `${{ github.repository }}-dev`, distinct from `platform-hosting-dev` used by Deploy Dev, Deploy Prd's Dev job and Destroy Development. Production jobs use `${{ github.repository }}-prd`.
 
 ## Quick Reference
 
