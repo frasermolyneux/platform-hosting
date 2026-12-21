@@ -1,19 +1,19 @@
 name: PR Verify
 
-# Terraform-only repo: dev plan always runs (including copilot/*). Prd plan requires 'run-prd-plan'.
-
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Even a no-op label run could replace pending work in a shared group.
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && format('label-{0}', github.run_id) || github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   terraform-plan-dev:
+    name: ${{ github.event.action == 'labeled' && 'dev-plan-not-requested' || 'terraform-plan-dev' }}
     permissions:
       contents: read
       id-token: write
