@@ -11,20 +11,21 @@ Terraform-only repository for platform-hosting shared App Service plans. Branch 
 
 ### Pull Requests
 
-**pr-verify.yml** skips drafts. For non-draft PRs, including `copilot/*` and bot PRs:
+**pr-verify.yml** (PR Verify) runs on the four source events only and skips drafts. **pr-controls.yml** (PR Controls) runs only when a label is added and calls PR Verify's jobs through `workflow_call` for exactly `deploy-dev` or `run-prd-plan`. Other label additions skip its job. Label removals do not run it. This keeps a label event from becoming the latest PR Verify run: GitHub then expected `terraform-plan-dev` from that run even though the source run had succeeded. For non-draft PRs, including `copilot/*` and bot PRs:
 
-| Event | Terraform work |
-| --- | --- |
-| `opened`, `synchronize`, `reopened`, `ready_for_review` | Dev plan, or Dev plan **and apply** instead if `deploy-dev` is present. Also plan Prd if `run-prd-plan` is present. |
-| Add `deploy-dev` | Dev plan and apply only. |
-| Add `run-prd-plan` | Prd plan only. No Prd apply. |
-| Add any other label | All jobs skip, even when a control label is already present. |
-| Remove a label | No run. Remaining labels govern the next source event. |
+| Event | Workflow | Terraform work |
+| --- | --- | --- |
+| `opened`, `synchronize`, `reopened`, `ready_for_review` | PR Verify | Dev plan, or Dev plan **and apply** instead if `deploy-dev` is present. Also plan Prd if `run-prd-plan` is present. |
+| Add `deploy-dev` | PR Controls | Dev plan and apply only. Skipped for Dependabot PRs. |
+| Add `run-prd-plan` | PR Controls | Prd plan only. No Prd apply. |
+| Add any other label | PR Controls | The job skips, even when a control label is already present. PR Verify does not run. |
+| Remove a label | None | Remaining labels govern the next source event. |
 
 On each non-draft source event, the required `terraform-plan-dev` check verifies that `plan-dev` succeeded, or that `terraform-plan-and-apply-dev` succeeded instead when `deploy-dev` was present. The unselected job must skip. A failure, cancellation or missing result cannot pass. Dependabot can plan but cannot apply Dev: with `deploy-dev` present, both operations skip and the check fails. Remove the label and revalidate on the next source event.
 
-Each label event gets its own workflow concurrency group so it cannot replace pending validation or another label run. Label runs skip the result check under a non-required name (`dev-plan-label-event` or the unevaluated expression). They cannot supply new source validation.
+PR Controls never supplies source validation. Its call grants only `contents: read`, `id-token: write` and `pull-requests: write`, the most any called job needs, and passes no secrets; the Terraform jobs use environment variables and OIDC. Called jobs keep their environments and queued concurrency. Every PR Verify job requires a `pull_request` event, so a call from any other event skips them all. The `terraform-plan-dev` result job runs only for source events, so a control run skips it.
 
+Each control run has its own workflow concurrency group, distinct from PR Verify's source group, so it cannot replace pending validation or another control run. Do not add `labeled` to PR Verify or use a label to retry a failed source plan; rerun the failed source job for the current head.
 Other checks for PRs to `main`:
 
 - **codequality.yml**: Runs secure scanning and dependency review on the four non-draft source events, not labels.
@@ -73,14 +74,15 @@ graph TD
 
 ### Infrastructure Notes
 - Plans and applies use OIDC with environment-scoped variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
-- PR Verify does not cancel in-progress runs. Its Terraform jobs use `queue: max` so an incoming control job queues rather than replacing a pending operation. PR Dev jobs use `${{ github.repository }}-dev`, distinct from `platform-hosting-dev` used by Deploy Dev, Deploy Prd's Dev job and Destroy Development. Production jobs use `${{ github.repository }}-prd`.
+- PR Verify and PR Controls do not cancel in-progress runs. Their Terraform jobs use `queue: max` so an incoming control job queues rather than replacing a pending operation. PR Dev jobs use `${{ github.repository }}-dev`, distinct from `platform-hosting-dev` used by Deploy Dev, Deploy Prd's Dev job and Destroy Development. Production jobs use `${{ github.repository }}-prd`.
 
 ## Quick Reference
 
 | Scenario           | Workflow       | Trigger                | Terraform     | Deploy |
 | ------------------ | -------------- | ---------------------- | ------------- | ------ |
 | Feature commit     | build-and-test | Matching branch and paths | Dev plan   | ❌      |
-| PR validation      | pr-verify      | Non-draft source event or control label | [Per trigger](#pull-requests) | Dev only with `deploy-dev` |
+| PR validation      | pr-verify      | Non-draft source event | [Per trigger](#pull-requests) | Dev only with `deploy-dev` |
+| PR control label   | pr-controls    | Add `deploy-dev` or `run-prd-plan` | Dev plan and apply, or Prd plan | Dev only with `deploy-dev` |
 | Main promotion     | deploy-prd     | Matching push to main / Thu 01:00 UTC | Prd; Dev only for Dev/shared inputs on push | ✅      |
 | Manual dev refresh | deploy-dev     | Manual dispatch        | Dev apply     | ✅      |
 | Nightly dev cleanup | destroy-development | Daily / manual    | Dev destroy   | ✅      |

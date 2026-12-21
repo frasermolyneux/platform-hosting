@@ -1,0 +1,24 @@
+name: PR Controls
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  # A label event runs here, not in PR Verify, so it never becomes the latest
+  # PR Verify check suite or displaces the required source results. Concurrency
+  # is declared in pr-verify.yml; the Terraform jobs queue per environment.
+  terraform-control:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+      github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, github.event.label.name) &&
+      (github.event.label.name == 'run-prd-plan' ||
+       (github.event.label.name == 'deploy-dev' && github.event.pull_request.user.login != 'dependabot[bot]'))
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/pr-verify.yml

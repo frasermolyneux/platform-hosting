@@ -2,12 +2,16 @@ name: PR Verify
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Called only by pr-controls.yml, which carries the label event. Every job also
+  # requires a pull_request event, so any other caller skips them all.
+  workflow_call:
 
 permissions: {}
 
 concurrency:
-  # Even a no-op label run could replace pending work in a shared group.
+  # A called control run has the caller's workflow name and its own run ID, so
+  # it never shares a group with a source run or another control run.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.run_id || 'source' }}
   cancel-in-progress: false
 
@@ -17,7 +21,10 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    if: github.event.pull_request.draft == false && !contains(github.event.pull_request.labels.*.name, 'deploy-dev') && contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      !contains(github.event.pull_request.labels.*.name, 'deploy-dev') &&
+      contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)
     environment: Development
     runs-on: ubuntu-latest
     concurrency:
@@ -42,7 +49,12 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]' && contains(github.event.pull_request.labels.*.name, 'deploy-dev') && (contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'labeled' && github.event.label.name == 'deploy-dev'))
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      contains(github.event.pull_request.labels.*.name, 'deploy-dev') &&
+      (contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) ||
+       (github.event.action == 'labeled' && github.event.label.name == 'deploy-dev'))
     environment: Development
     runs-on: ubuntu-latest
     concurrency:
@@ -59,9 +71,12 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
   dev-plan-result:
-    name: ${{ github.event.action == 'labeled' && 'dev-plan-label-event' || 'terraform-plan-dev' }}
+    # Required check, published by source events only.
+    name: terraform-plan-dev
     needs: [plan-dev, terraform-plan-and-apply-dev]
-    if: always() && github.event.pull_request.draft == false && contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)
+    if: >-
+      always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)
     runs-on: ubuntu-latest
     steps:
       - name: Require the selected Dev operation to succeed
@@ -82,7 +97,11 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    if: github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'run-prd-plan') && (contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'labeled' && github.event.label.name == 'run-prd-plan'))
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, 'run-prd-plan') &&
+      (contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) ||
+       (github.event.action == 'labeled' && github.event.label.name == 'run-prd-plan'))
     environment: Production
     runs-on: ubuntu-latest
     concurrency:
