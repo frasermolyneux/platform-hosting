@@ -5,15 +5,29 @@ Terraform-only repository for platform-hosting shared App Service plans. Branch 
 ## Branch Strategy & Triggers
 
 ### Feature Development (feature/*, bugfix/*, hotfix/*)
-- **build-and-test.yml**: Runs on push to feature branches
-  - Executes Terraform plan for Development
+- **build-and-test.yml**: Runs on pushes to these branches that change `terraform/**` or the workflow itself
+  - Executes `feature-plan-dev` for Development, separate from the required PR check
   - No apply or production actions
 
-### Pull Requests → main
-- **pr-verify.yml**: Validation pipeline (runs on PR open/updates/reopen/ready for review)
-  - Dev Terraform plan always runs (copilot/* included; dependabot skipped)
-  - Prd Terraform plan requires `run-prd-plan` label
-  - Concurrency groups serialize dev/prd operations
+### Pull Requests
+
+**pr-verify.yml** skips drafts. For non-draft PRs, including `copilot/*` and bot PRs:
+
+| Event | Terraform work |
+| --- | --- |
+| `opened`, `synchronize`, `reopened`, `ready_for_review` | Dev plan, or Dev plan **and apply** instead if `deploy-dev` is present. Also plan Prd if `run-prd-plan` is present. |
+| Add `deploy-dev` | Dev plan and apply only. |
+| Add `run-prd-plan` | Prd plan only. No Prd apply. |
+| Add any other label | All jobs skip, even when a control label is already present. |
+| Remove a label | No run. Remaining labels govern the next source event. |
+
+On each non-draft source event, the required `terraform-plan-dev` check verifies that `plan-dev` succeeded, or that `terraform-plan-and-apply-dev` succeeded instead when `deploy-dev` was present. The unselected job must skip. A failure, cancellation or missing result cannot pass. Dependabot can plan but cannot apply Dev: with `deploy-dev` present, both operations skip and the check fails. Remove the label and revalidate on the next source event.
+
+Each label event gets its own workflow concurrency group so it cannot replace pending validation or another label run. Label runs skip the result check under a non-required name (`dev-plan-label-event` or the unevaluated expression). They cannot supply new source validation.
+
+Other checks for PRs to `main`:
+
+- **codequality.yml**: Runs secure scanning and dependency review on the four non-draft source events, not labels.
 - **dependabot-automerge.yml**: Enables squash auto-merge for non-draft PRs from Dependabot and `mx-io-idp-bot` when the shared policy permits it. Required checks and branch rules still apply.
 
 ### Main Branch (on merge)
@@ -21,65 +35,53 @@ Terraform-only repository for platform-hosting shared App Service plans. Branch 
   - Dev/shared Terraform changes: Dev plan/apply → Prd plan/apply
   - Production-only tfvars/backend changes skip Development apply, avoiding unrelated recreation
   - Explicit dispatch retains the full Dev → Prd path; schedules retain Production-only maintenance
-  - Triggers: push to `main`, weekly schedule (Thursday 3am UTC), manual dispatch
+  - Triggers: push to `main` changing `terraform/**` or `deploy-prd.yml`, weekly schedule (Thursday 01:00 UTC), manual dispatch
   - Workflow-level concurrency prevents overlapping runs
 
-### On-Demand
+### Development lifecycle
+Development is ephemeral. Absence after a successful cleanup is expected. A plan can show creation without restoring the plan; use an explicit deployment when hosting is needed.
+
 - **deploy-dev.yml**: Manual dispatch to refresh Development (plan+apply)
-- **destroy-development.yml**: Nightly and manual guarded Development destroy
+- **destroy-development.yml**: Daily (02:00 UTC) and manual guarded Development destroy
   - Refuses to destroy while any app or deployment slot is attached to the Development plan
   - Uses the established Development backend and variable files
   - Fails if the plan or any platform-hosting-owned Development resource remains afterward
-- **devops-secure-scanning.yml**: Security scanning per repo schedule
 
 ## Standard Developer Flow
 
 ```bash
-# Common local validation
-terraform -chdir=terraform init -lockfile=readonly -backend-config=backends/dev.backend.hcl
-terraform -chdir=terraform plan -var-file=tfvars/dev.tfvars
+# Local Terraform validation with the pinned CLI; no backend access
+terraform -chdir=terraform fmt -check -recursive
+terraform -chdir=terraform init -backend=false -lockfile=readonly
+terraform -chdir=terraform validate
 ```
 
 ### Feature Branch → PR → Merge Flow
 
 ```mermaid
 graph TD
-    A[Create feature branch] --> B[Commit changes]
-    B --> C{Push to feature/*}
-    C --> D[build-and-test (Dev plan)]
-    D --> E[Open PR to main]
-    E --> F[pr-verify triggers]
-    F --> G[Dev TF Plan]
-    G --> H{Add run-prd-plan label?}
-    H -->|Yes| I[Prd TF Plan]
-    H -->|No| J[Review & Approve]
-    I --> J
-    J --> K[Merge PR]
-    K --> L[deploy-prd triggers]
-    L --> M{Dev/shared Terraform changed?}
-    M -->|Yes| O[Dev Apply]
-    O --> N[Prd Apply]
-    M -->|No| N
-    
-    style D fill:#e1f5ff
-    style F fill:#e1f5ff
-    style L fill:#ffe1e1
-    style O fill:#90EE90
-    style N fill:#FFB6C1
+    A[Non-draft PR source event] --> B[Dev and optional Prd work per table]
+    B --> C[Review current checks and plan evidence]
+    C --> D[Merge to main]
+    D --> E{Deploy Prd paths changed?}
+    E -->|No| F[No deployment]
+    E -->|Yes| G{Dev or shared inputs changed?}
+    G -->|Yes| H[Dev apply]
+    H --> I[Prd apply]
+    G -->|No| I
 ```
 
 ### Infrastructure Notes
 - Plans and applies use OIDC with environment-scoped variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
-- Development deploy and destroy operations share the `platform-hosting-dev` concurrency group with cancellation disabled; Production uses `${{ github.repository }}-prd`
-- Prd plan is opt-in via label; dev plan always runs on PRs (except dependabot)
+- PR Verify does not cancel in-progress runs. Its Terraform jobs use `queue: max` so an incoming control job queues rather than replacing a pending operation. PR Dev jobs use `${{ github.repository }}-dev`, distinct from `platform-hosting-dev` used by Deploy Dev, Deploy Prd's Dev job and Destroy Development. Production jobs use `${{ github.repository }}-prd`.
 
 ## Quick Reference
 
 | Scenario           | Workflow       | Trigger                | Terraform     | Deploy |
 | ------------------ | -------------- | ---------------------- | ------------- | ------ |
-| Feature commit     | build-and-test | Push to feature/*      | Dev plan      | ❌      |
-| PR validation      | pr-verify      | PR to main             | Dev plan      | ❌      |
-| Merge to main      | deploy-prd     | Push to main / Thu 3am | Prd; Dev only for Dev/shared inputs | ✅      |
+| Feature commit     | build-and-test | Matching branch and paths | Dev plan   | ❌      |
+| PR validation      | pr-verify      | Non-draft source event or control label | [Per trigger](#pull-requests) | Dev only with `deploy-dev` |
+| Main promotion     | deploy-prd     | Matching push to main / Thu 01:00 UTC | Prd; Dev only for Dev/shared inputs on push | ✅      |
 | Manual dev refresh | deploy-dev     | Manual dispatch        | Dev apply     | ✅      |
 | Nightly dev cleanup | destroy-development | Daily / manual    | Dev destroy   | ✅      |
 

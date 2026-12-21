@@ -18,6 +18,8 @@ Plans are map-driven. Add or change plan variants through `app_service_plans`; d
 
 ## Validation and planning
 
+Follow the [PR trigger rules](../docs/development-workflows.md#pull-requests). Label-only runs must not replace pending validation or report the required `terraform-plan-dev` check. Development is ephemeral; a plan does not restore it.
+
 Documentation and Copilot configuration changes require `git diff --check` and link review; they do not require a Terraform plan.
 
 For Terraform changes:
